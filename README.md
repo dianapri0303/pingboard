@@ -11,20 +11,32 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 ## Tech stack
 
 - Node.js, TypeScript, Express
-- Planned: PostgreSQL, Docker and docker-compose, scheduled checks, GitHub Actions
+- Docker (multi-stage build, healthcheck)
+- Planned: PostgreSQL, docker-compose, scheduled checks, GitHub Actions
 
 ## Getting started
 
-Requirements: Node.js 20 or newer.
+### With Docker
+
+Requirements: Docker Desktop.
 
 ```bash
 git clone https://github.com/dianapri0303/pingboard.git
 cd pingboard
+docker build -t pingboard-api .
+docker run -d --rm --init -p 8080:8080 --name pingboard pingboard-api
+```
+
+Open http://localhost:8080/health — it returns the server status. Stop it with `docker stop pingboard`.
+
+### Without Docker
+
+Requirements: Node.js 20 or newer.
+
+```bash
 npm install
 npm run dev
 ```
-
-Open http://localhost:8080/health — it returns the server status.
 
 ## Scripts
 
@@ -37,7 +49,8 @@ Open http://localhost:8080/health — it returns the server status.
 ## Roadmap
 
 - [x] API with a health check
-- [ ] Docker and docker-compose with PostgreSQL
+- [x] Dockerfile with a multi-stage build and a healthcheck
+- [ ] docker-compose with PostgreSQL
 - [ ] Monitors: add, list and delete URLs
 - [ ] Scheduled checks and stored results
 - [ ] Uptime and response time statistics
