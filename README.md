@@ -11,32 +11,50 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 ## Tech stack
 
 - Node.js, TypeScript, Express
-- Docker (multi-stage build, healthcheck)
-- Planned: PostgreSQL, docker-compose, scheduled checks, GitHub Actions
+- PostgreSQL with node-postgres (`pg`)
+- Docker (multi-stage build, healthcheck) and Docker Compose
+- Planned: scheduled checks, GitHub Actions
 
 ## Getting started
-
-### With Docker
 
 Requirements: Docker Desktop.
 
 ```bash
 git clone https://github.com/dianapri0303/pingboard.git
 cd pingboard
-docker build -t pingboard-api .
-docker run -d --rm --init -p 8080:8080 --name pingboard pingboard-api
+docker compose up --build -d
 ```
 
-Open http://localhost:8080/health — it returns the server status. Stop it with `docker stop pingboard`.
+This starts two containers: the API and a PostgreSQL database. The API waits until the database is healthy, and both restart automatically if they crash.
 
-### Without Docker
+Open http://localhost:8080/health — it returns the API status and whether the database is reachable.
 
-Requirements: Node.js 20 or newer.
+Stop everything with `docker compose down`. Database data is kept in the `db-data` volume.
+
+> The database credentials in `compose.yaml` are for local development only.
+
+### Running the API without Docker
+
+Requirements: Node.js 20 or newer and the database from Docker Compose.
 
 ```bash
+docker compose up -d db
 npm install
 npm run dev
 ```
+
+## Health check
+
+`GET /health`
+
+| Field | Meaning |
+|---|---|
+| `status` | `ok` when everything works, `degraded` when the database is down |
+| `database` | `up` or `down` |
+| `uptimeSeconds` | How long the API process has been running |
+| `timestamp` | Current server time |
+
+It returns HTTP `200` when the database is up and `503` when it is down, so Docker marks the container as unhealthy. The API keeps running while the database is down and reconnects when it is back.
 
 ## Scripts
 
@@ -50,7 +68,7 @@ npm run dev
 
 - [x] API with a health check
 - [x] Dockerfile with a multi-stage build and a healthcheck
-- [ ] docker-compose with PostgreSQL
+- [x] Docker Compose with PostgreSQL
 - [ ] Monitors: add, list and delete URLs
 - [ ] Scheduled checks and stored results
 - [ ] Uptime and response time statistics

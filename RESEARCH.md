@@ -53,3 +53,43 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - Multi-stage builds: https://docs.docker.com/build/building/multi-stage/
 - Docker and Node.js best practices: https://github.com/nodejs/docker-node/blob/main/docs/BestPractices.md
 - `docker run` reference (`--init`, `-p`, `-d`): https://docs.docker.com/reference/cli/docker/container/run/
+
+## Day 3 — 04.12.2026 · Docker Compose and PostgreSQL
+
+**What I needed to learn and why**
+
+- PingBoard needs a database to store websites and check results. PostgreSQL and SQL were new to me, and I wanted to run the API and the database together with one command.
+
+**What did not work**
+
+- I tested what happens when the database goes down with `docker compose stop db`. I expected `/health` to return `503` with `database: down`, but the browser showed "This site can't be reached": the API had crashed too.
+- `docker compose ps -a` showed the API container as `Exited`, and `docker compose logs api` showed a database connection error that nobody handled.
+- Cause: the node-postgres pool keeps idle connections open. When the database shuts down, the pool emits an `error` event for those connections. Without a listener for that event, Node.js treats it as an unhandled error and stops the whole process.
+- Fix: I added `pool.on('error', ...)`, which logs the error and lets the API keep running. The pool opens a new connection when the database is back. I also added `restart: unless-stopped` to both services, so Docker restarts a container if it crashes for another reason.
+- Lesson: testing the failure case, not only the happy path, found a real bug that would have taken the whole monitor down.
+
+**What I learned**
+
+- Docker Compose describes several containers (services) in one `compose.yaml` file. `docker compose up --build -d` builds and starts all of them.
+- Inside Compose, services reach each other by service name. The API connects to `db:5432`, not `localhost:5432`.
+- A named volume (`db-data`) keeps database data when containers are removed with `docker compose down`.
+- `depends_on` with `condition: service_healthy` starts the API only after the database healthcheck (`pg_isready`) passes. Without it, the API could start before the database is ready.
+- I pinned the PostgreSQL major version (`postgres:17-alpine`) instead of `latest`, so an update cannot change the setup unexpectedly.
+- node-postgres uses a connection pool: connections are reused instead of opening a new one for every query.
+- The connection string format is `postgres://user:password@host:port/database`. The API reads it from `DATABASE_URL`, with a local default.
+- `/health` now runs `SELECT 1`. It returns `200` and `database: up`, or `503` and `status: degraded` when the database is down, so the Docker healthcheck also marks the API as unhealthy.
+- The credentials in `compose.yaml` are only for local development. For a real deployment they would come from secrets, not from a file in the repository.
+
+**How I tested**
+
+- `docker compose ps` showed both containers as `healthy`, and `/health` returned `database: up`.
+- After the fix, `docker compose stop db` made `/health` return `503` with `database: down` while the API kept running. After `docker compose start db` it returned `up` again, and `docker compose logs api` showed the logged connection error.
+- I ran my first SQL query inside the database container: `SELECT version();`.
+
+**Sources**
+
+- Compose file reference: https://docs.docker.com/reference/compose-file/
+- Control startup order in Compose: https://docs.docker.com/compose/how-tos/startup-order/
+- PostgreSQL Docker image: https://hub.docker.com/_/postgres
+- node-postgres pooling and the pool `error` event: https://node-postgres.com/apis/pool
+- Compose restart policies: https://docs.docker.com/reference/compose-file/services/#restart
