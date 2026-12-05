@@ -63,10 +63,10 @@ What I had to learn while building PingBoard, what did not work and what I learn
 **What did not work**
 
 - I tested what happens when the database goes down with `docker compose stop db`. I expected `/health` to return `503` with `database: down`, but the browser showed "This site can't be reached": the API had crashed too.
-- `docker compose ps -a` showed the API container as `Exited`, and `docker compose logs api` showed a database connection error that nobody handled.
+- `docker compose ps -a` showed the API container as `Exited`. `docker compose logs api` showed `Unhandled 'error' event` and `terminating connection due to administrator command` (PostgreSQL error code `57P01`), emitted by the connection pool.
 - Cause: the node-postgres pool keeps idle connections open. When the database shuts down, the pool emits an `error` event for those connections. Without a listener for that event, Node.js treats it as an unhandled error and stops the whole process.
 - Fix: I added `pool.on('error', ...)`, which logs the error and lets the API keep running. The pool opens a new connection when the database is back. I also added `restart: unless-stopped` to both services, so Docker restarts a container if it crashes for another reason.
-- Lesson: testing the failure case, not only the happy path, found a real bug that would have taken the whole monitor down.
+- Lesson: testing the failure case, not only the happy path, found a real bug that would have taken the whole monitor down. I also learned to read a long Node.js error from the top: the first lines say what happened, the long object dump below is debugging detail.
 
 **What I learned**
 
@@ -93,3 +93,33 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - PostgreSQL Docker image: https://hub.docker.com/_/postgres
 - node-postgres pooling and the pool `error` event: https://node-postgres.com/apis/pool
 - Compose restart policies: https://docs.docker.com/reference/compose-file/services/#restart
+
+## Day 4 — 05.12.2026 · First table and SQL
+
+**What I needed to learn and why**
+
+- How to create a table in PostgreSQL and read it from the API, because PingBoard needs to store the list of websites to monitor.
+
+**What I learned**
+
+- A simple migration: the API runs `CREATE TABLE IF NOT EXISTS` on startup, before it starts listening. `IF NOT EXISTS` makes it safe to run on every restart.
+- Column types and rules: `INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY` for an automatic id, `TEXT NOT NULL` for required text, `UNIQUE` for the URL, `DEFAULT` values, `CHECK (interval_minutes BETWEEN 1 AND 60)` and `TIMESTAMPTZ DEFAULT NOW()`.
+- The database itself protects the data: inserting the same URL twice fails with `duplicate key value violates unique constraint`, even without any check in my code.
+- SQL basics: `INSERT INTO ... VALUES ...` adds a row, `SELECT ... FROM ... ORDER BY ...` reads rows.
+- PostgreSQL uses `snake_case` column names, while TypeScript uses `camelCase`. I rename columns in the query with `AS "intervalMinutes"`.
+- `psql` commands: `\dt` lists tables, `\d monitors` describes a table.
+- An Express error handler has four parameters `(error, req, res, next)`. It logs the error and returns a short JSON message instead of an error page.
+
+**How I tested**
+
+- `docker compose logs api` showed `Database is ready` before `PingBoard API is running on port 8080`.
+- `GET /monitors` returned `[]`, then two monitors after I inserted them with SQL.
+- A duplicate URL was rejected by the `UNIQUE` constraint.
+- After `docker compose restart api`, the table was not recreated and the data was still there.
+
+**Sources**
+
+- PostgreSQL `CREATE TABLE`: https://www.postgresql.org/docs/current/sql-createtable.html
+- PostgreSQL constraints: https://www.postgresql.org/docs/current/ddl-constraints.html
+- PostgreSQL identity columns: https://www.postgresql.org/docs/current/ddl-identity-columns.html
+- Express error handling: https://expressjs.com/en/guide/error-handling.html

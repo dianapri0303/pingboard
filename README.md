@@ -25,7 +25,7 @@ cd pingboard
 docker compose up --build -d
 ```
 
-This starts two containers: the API and a PostgreSQL database. The API waits until the database is healthy, and both restart automatically if they crash.
+This starts two containers: the API and a PostgreSQL database. The API waits until the database is healthy, creates the tables it needs on startup, and both containers restart automatically if they crash.
 
 Open http://localhost:8080/health — it returns the API status and whether the database is reachable.
 
@@ -43,9 +43,14 @@ npm install
 npm run dev
 ```
 
-## Health check
+## API
 
-`GET /health`
+| Method | Endpoint | Description |
+|---|---|---|
+| GET | `/health` | API status and database connection |
+| GET | `/monitors` | List of monitored websites |
+
+### Health check
 
 | Field | Meaning |
 |---|---|
@@ -55,6 +60,18 @@ npm run dev
 | `timestamp` | Current server time |
 
 It returns HTTP `200` when the database is up and `503` when it is down, so Docker marks the container as unhealthy. The API keeps running while the database is down and reconnects when it is back.
+
+## Database
+
+The API creates the `monitors` table on startup if it does not exist:
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | integer | generated automatically, primary key |
+| `name` | text | required |
+| `url` | text | required, unique |
+| `interval_minutes` | integer | default 5, between 1 and 60 |
+| `created_at` | timestamp with time zone | set automatically |
 
 ## Scripts
 
@@ -69,7 +86,8 @@ It returns HTTP `200` when the database is up and `503` when it is down, so Dock
 - [x] API with a health check
 - [x] Dockerfile with a multi-stage build and a healthcheck
 - [x] Docker Compose with PostgreSQL
-- [ ] Monitors: add, list and delete URLs
+- [x] `monitors` table and list endpoint
+- [ ] Add and delete monitors through the API
 - [ ] Scheduled checks and stored results
 - [ ] Uptime and response time statistics
 - [ ] Tests and GitHub Actions

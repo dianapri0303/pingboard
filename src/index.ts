@@ -1,14 +1,24 @@
 import { app } from './app.js';
+import { migrate } from './migrate.js';
 
 const PORT = Number(process.env.PORT) || 8080;
 
-const server = app.listen(PORT);
+const start = async () => {
+  await migrate();
 
-server.on('listening', () => {
-  console.log(`PingBoard API is running on port ${PORT}`);
-});
+  const server = app.listen(PORT);
 
-server.on('error', (error) => {
-  console.error('Server failed to start:', error.message);
+  server.on('listening', () => {
+    console.log(`PingBoard API is running on port ${PORT}`);
+  });
+
+  server.on('error', (error) => {
+    console.error('Server failed to start:', error.message);
+    process.exit(1);
+  });
+};
+
+start().catch((error) => {
+  console.error('Failed to start:', error.message);
   process.exit(1);
 });
