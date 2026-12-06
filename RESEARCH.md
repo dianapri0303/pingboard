@@ -123,3 +123,33 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - PostgreSQL constraints: https://www.postgresql.org/docs/current/ddl-constraints.html
 - PostgreSQL identity columns: https://www.postgresql.org/docs/current/ddl-identity-columns.html
 - Express error handling: https://expressjs.com/en/guide/error-handling.html
+
+## Day 5 — 06.12.2026 · Create, get and delete monitors
+
+**What I needed to learn and why**
+
+- How to accept data from users safely, because anyone can send any JSON to an API.
+- How to write SQL queries from code without opening the door to SQL injection.
+
+**What I learned**
+
+- Zod describes validation rules once (`z.object`, `z.string().trim().min(1)`, `z.url()`, `z.number().int().min(1).max(60).default(5)`), and `z.infer` creates the TypeScript type from the same rules, so the type and the validation cannot drift apart.
+- `safeParse` does not throw. It returns either the clean data or a list of issues, which I send back as `400` with one message per field.
+- `refine` adds a custom rule: the URL must start with `http://` or `https://`.
+- Parameterised queries (`WHERE id = $1` with the values in a separate array) protect against SQL injection, because the database always treats the values as data, never as SQL. Building SQL with template strings would let an attacker run their own commands.
+- `INSERT ... RETURNING` returns the new row, including the id and timestamp created by the database, in the same query.
+- `DELETE` returns `rowCount`, which tells me whether the monitor existed (`204`) or not (`404`).
+- The database reports a duplicate URL with error code `23505`. I turn it into `409 Conflict` instead of a `500`.
+- An Express `Router` keeps all monitor routes in one file. I also added a JSON `404` for unknown routes and a `400` for broken JSON (`entity.parse.failed`).
+
+**How I tested**
+
+- With `curl`: created a monitor (`201`, default interval 5), sent invalid data (`400` with three field errors), sent a duplicate URL (`409`), requested ids `abc` (`400`) and `9999` (`404`), deleted a monitor (`204`, then `404` on the second try) and called an unknown route (`404`).
+
+**Sources**
+
+- Zod documentation: https://zod.dev/
+- node-postgres parameterised queries: https://node-postgres.com/features/queries
+- OWASP SQL Injection Prevention Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
+- PostgreSQL error codes: https://www.postgresql.org/docs/current/errcodes-appendix.html
+- Express routing: https://expressjs.com/en/guide/routing.html

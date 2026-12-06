@@ -12,6 +12,7 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 
 - Node.js, TypeScript, Express
 - PostgreSQL with node-postgres (`pg`)
+- Zod for input validation
 - Docker (multi-stage build, healthcheck) and Docker Compose
 - Planned: scheduled checks, GitHub Actions
 
@@ -48,18 +49,37 @@ npm run dev
 | Method | Endpoint | Description |
 |---|---|---|
 | GET | `/health` | API status and database connection |
-| GET | `/monitors` | List of monitored websites |
+| GET | `/monitors` | List all monitored websites |
+| GET | `/monitors/:id` | Get one monitor |
+| POST | `/monitors` | Add a website to monitor |
+| DELETE | `/monitors/:id` | Stop monitoring a website |
 
-### Health check
+### Add a monitor
 
-| Field | Meaning |
+```bash
+curl -X POST http://localhost:8080/monitors \
+  -H "Content-Type: application/json" \
+  -d '{"name":"Google","url":"https://www.google.com","intervalMinutes":5}'
+```
+
+| Field | Rules |
 |---|---|
-| `status` | `ok` when everything works, `degraded` when the database is down |
-| `database` | `up` or `down` |
-| `uptimeSeconds` | How long the API process has been running |
-| `timestamp` | Current server time |
+| `name` | required, 1–100 characters |
+| `url` | required, must start with `http://` or `https://`, must be unique |
+| `intervalMinutes` | optional, whole number from 1 to 60, default 5 |
 
-It returns HTTP `200` when the database is up and `503` when it is down, so Docker marks the container as unhealthy. The API keeps running while the database is down and reconnects when it is back.
+### Responses
+
+| Code | When |
+|---|---|
+| `200` | Success |
+| `201` | Monitor created |
+| `204` | Monitor deleted |
+| `400` | Invalid JSON, invalid id or validation errors (listed per field) |
+| `404` | Monitor or route not found |
+| `409` | The URL is already monitored |
+| `500` | Unexpected server error |
+| `503` | `/health` only: the database is down |
 
 ## Database
 
@@ -72,6 +92,8 @@ The API creates the `monitors` table on startup if it does not exist:
 | `url` | text | required, unique |
 | `interval_minutes` | integer | default 5, between 1 and 60 |
 | `created_at` | timestamp with time zone | set automatically |
+
+All queries use parameters (`$1`, `$2`) instead of building SQL strings, which protects against SQL injection.
 
 ## Scripts
 
@@ -86,8 +108,8 @@ The API creates the `monitors` table on startup if it does not exist:
 - [x] API with a health check
 - [x] Dockerfile with a multi-stage build and a healthcheck
 - [x] Docker Compose with PostgreSQL
-- [x] `monitors` table and list endpoint
-- [ ] Add and delete monitors through the API
+- [x] `monitors` table
+- [x] Add, list, get and delete monitors with validation
 - [ ] Scheduled checks and stored results
 - [ ] Uptime and response time statistics
 - [ ] Tests and GitHub Actions

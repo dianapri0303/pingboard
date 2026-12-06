@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { checkDatabase } from './db.js';
-import { listMonitors } from './monitors.js';
+import { monitorsRouter } from './routes/monitorsRouter.js';
 
 export const app = express();
 
@@ -17,12 +17,19 @@ app.get('/health', async (_req, res) => {
   });
 });
 
-app.get('/monitors', async (_req, res) => {
-  const monitors = await listMonitors();
-  res.json(monitors);
+app.use('/monitors', monitorsRouter);
+
+app.use((_req, res) => {
+  res.status(404).json({ message: 'Route not found' });
 });
 
-app.use((error: Error, _req: Request, res: Response, _next: NextFunction) => {
-  console.error(error);
-  res.status(500).json({ message: 'Internal server error' });
-});
+app.use(
+  (error: Error & { type?: string }, _req: Request, res: Response, _next: NextFunction) => {
+    if (error.type === 'entity.parse.failed') {
+      res.status(400).json({ message: 'Invalid JSON' });
+      return;
+    }
+    console.error(error);
+    res.status(500).json({ message: 'Internal server error' });
+  },
+);
