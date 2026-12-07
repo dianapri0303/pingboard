@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { checkUrl } from '../checker.js';
+import { listChecks, saveCheck } from '../checks.js';
 import { createMonitor, deleteMonitor, getMonitor, listMonitors } from '../monitors.js';
 import { createMonitorSchema } from '../validation.js';
 
@@ -71,4 +73,38 @@ monitorsRouter.delete('/:id', async (req, res) => {
   }
 
   res.status(204).send();
+});
+
+monitorsRouter.post('/:id/check', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ message: 'Invalid id' });
+    return;
+  }
+
+  const monitor = await getMonitor(id);
+  if (!monitor) {
+    res.status(404).json({ message: 'Monitor not found' });
+    return;
+  }
+
+  const result = await checkUrl(monitor.url);
+  const check = await saveCheck(monitor.id, result);
+  res.status(201).json(check);
+});
+
+monitorsRouter.get('/:id/checks', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ message: 'Invalid id' });
+    return;
+  }
+
+  const monitor = await getMonitor(id);
+  if (!monitor) {
+    res.status(404).json({ message: 'Monitor not found' });
+    return;
+  }
+
+  res.json(await listChecks(id));
 });

@@ -13,6 +13,7 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 - Node.js, TypeScript, Express
 - PostgreSQL with node-postgres (`pg`)
 - Zod for input validation
+- Built-in `fetch` with timeouts for website checks
 - Docker (multi-stage build, healthcheck) and Docker Compose
 - Planned: scheduled checks, GitHub Actions
 
@@ -52,7 +53,9 @@ npm run dev
 | GET | `/monitors` | List all monitored websites |
 | GET | `/monitors/:id` | Get one monitor |
 | POST | `/monitors` | Add a website to monitor |
-| DELETE | `/monitors/:id` | Stop monitoring a website |
+| DELETE | `/monitors/:id` | Stop monitoring a website and delete its check history |
+| POST | `/monitors/:id/check` | Check the website now and save the result |
+| GET | `/monitors/:id/checks` | The last 20 check results, newest first |
 
 ### Add a monitor
 
@@ -68,12 +71,39 @@ curl -X POST http://localhost:8080/monitors \
 | `url` | required, must start with `http://` or `https://`, must be unique |
 | `intervalMinutes` | optional, whole number from 1 to 60, default 5 |
 
+### Check a website
+
+```bash
+curl -X POST http://localhost:8080/monitors/1/check
+```
+
+```json
+{
+  "id": 1,
+  "monitorId": 1,
+  "isUp": true,
+  "statusCode": 200,
+  "responseTimeMs": 182,
+  "error": null,
+  "checkedAt": "2026-12-07T09:30:00.000Z"
+}
+```
+
+A website is **up** when it answers with a `2xx` status code within 10 seconds (redirects are followed). Otherwise it is **down**, and `error` says why:
+
+| `error` | Meaning |
+|---|---|
+| `HTTP 404`, `HTTP 500`, … | The server answered with an error status code |
+| `No response within 10 seconds` | The request timed out |
+| `ENOTFOUND` | The domain does not exist |
+| `ECONNREFUSED` | The server refused the connection |
+
 ### Responses
 
 | Code | When |
 |---|---|
 | `200` | Success |
-| `201` | Monitor created |
+| `201` | Monitor or check created |
 | `204` | Monitor deleted |
 | `400` | Invalid JSON, invalid id or validation errors (listed per field) |
 | `404` | Monitor or route not found |
@@ -83,7 +113,9 @@ curl -X POST http://localhost:8080/monitors \
 
 ## Database
 
-The API creates the `monitors` table on startup if it does not exist:
+The API creates its tables on startup if they do not exist.
+
+`monitors` — websites to check:
 
 | Column | Type | Rules |
 |---|---|---|
@@ -92,6 +124,20 @@ The API creates the `monitors` table on startup if it does not exist:
 | `url` | text | required, unique |
 | `interval_minutes` | integer | default 5, between 1 and 60 |
 | `created_at` | timestamp with time zone | set automatically |
+
+`checks` — the result of every check:
+
+| Column | Type | Rules |
+|---|---|---|
+| `id` | integer | generated automatically, primary key |
+| `monitor_id` | integer | foreign key to `monitors.id`, checks are deleted together with their monitor |
+| `is_up` | boolean | required |
+| `status_code` | integer | empty when the website did not answer |
+| `response_time_ms` | integer | required |
+| `error` | text | the reason when the website is down |
+| `checked_at` | timestamp with time zone | set automatically |
+
+An index on `(monitor_id, checked_at DESC)` keeps "latest checks of one monitor" fast as the table grows.
 
 All queries use parameters (`$1`, `$2`) instead of building SQL strings, which protects against SQL injection.
 
@@ -110,7 +156,8 @@ All queries use parameters (`$1`, `$2`) instead of building SQL strings, which p
 - [x] Docker Compose with PostgreSQL
 - [x] `monitors` table
 - [x] Add, list, get and delete monitors with validation
-- [ ] Scheduled checks and stored results
+- [x] Check a website on demand and store the result
+- [ ] Scheduled checks
 - [ ] Uptime and response time statistics
 - [ ] Tests and GitHub Actions
 - [ ] Status page

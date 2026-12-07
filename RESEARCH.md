@@ -131,6 +131,13 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - How to accept data from users safely, because anyone can send any JSON to an API.
 - How to write SQL queries from code without opening the door to SQL injection.
 
+**What did not work**
+
+- After adding the router, TypeScript showed `Cannot find module './routes/monitorsRouter.js'` (`ts2307`) in `app.ts`, and `Cannot find module '../monitors.js'` inside the router.
+- Cause: I created `monitorsRouter.ts` directly in `src/` instead of `src/routes/`. Relative imports depend on where the file is: from `src/`, `../monitors.js` points outside the source folder.
+- Fix: I created the `src/routes` folder and moved the file there with `mv`. The code itself did not change.
+- Lesson: when several "cannot find module" errors appear at once, check the file location before changing the code.
+
 **What I learned**
 
 - Zod describes validation rules once (`z.object`, `z.string().trim().min(1)`, `z.url()`, `z.number().int().min(1).max(60).default(5)`), and `z.infer` creates the TypeScript type from the same rules, so the type and the validation cannot drift apart.
@@ -144,7 +151,7 @@ What I had to learn while building PingBoard, what did not work and what I learn
 
 **How I tested**
 
-- With `curl`: created a monitor (`201`, default interval 5), sent invalid data (`400` with three field errors), sent a duplicate URL (`409`), requested ids `abc` (`400`) and `9999` (`404`), deleted a monitor (`204`, then `404` on the second try) and called an unknown route (`404`).
+- With `curl`: created a monitor (`201`, default interval 5), sent invalid data (`400` with errors for all three fields), sent a duplicate URL (`409`), requested ids `abc` (`400`) and `9999` (`404`), deleted a monitor (`204`, then `404` on the second try) and called an unknown route (`404`).
 
 **Sources**
 
@@ -153,3 +160,43 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - OWASP SQL Injection Prevention Cheat Sheet: https://cheatsheetseries.owasp.org/cheatsheets/SQL_Injection_Prevention_Cheat_Sheet.html
 - PostgreSQL error codes: https://www.postgresql.org/docs/current/errcodes-appendix.html
 - Express routing: https://expressjs.com/en/guide/routing.html
+
+## Day 6 — 07.12.2026 · Checking websites and storing results
+
+**What I needed to learn and why**
+
+- How to check a website from code, measure its response time and decide whether it is up or down. This is the core of an uptime monitor.
+- How to store many results per website and keep them connected to the website in the database.
+
+**What I learned**
+
+- Node.js has a built-in `fetch`, so I did not need an HTTP library.
+- `AbortSignal.timeout(10000)` cancels the request after 10 seconds. Without a timeout, a website that never answers would keep the check waiting forever.
+- `performance.now()` is a precise timer. I take the time before and after the request to get the response time in milliseconds.
+- `response.ok` is `true` for status codes `200–299`. `fetch` follows redirects, so the final status counts.
+- I cancel the response body (`response.body?.cancel()`), because I only need the status code and do not want to download the whole page.
+- When a website does not answer at all, `fetch` throws a `TypeError` with the generic message `fetch failed`. The real reason is in `error.cause.code`, for example `ENOTFOUND` (the domain does not exist). A timeout throws an error named `TimeoutError`.
+- A website being down is not an error in my program, it is a normal result. `checkUrl` never throws: it always returns a result that can be saved.
+- A foreign key (`REFERENCES monitors (id)`) makes it impossible to save a check for a monitor that does not exist. `ON DELETE CASCADE` deletes all checks of a monitor together with the monitor.
+- An index on `(monitor_id, checked_at DESC)` lets PostgreSQL find the latest checks of one monitor without reading the whole table, which matters once there are thousands of checks.
+- `ORDER BY ... DESC` returns the newest rows first, and `LIMIT` caps how many rows come back.
+- PostgreSQL never reuses identity numbers. A failed insert (for example, a duplicate URL) still uses up a number, so ids can have gaps.
+
+**How I tested**
+
+- `\dt` in `psql` showed the new `checks` table next to `monitors`, and the existing monitors were still there.
+- My JobTrack site returned `isUp: true`, status `200` and a response time.
+- A page that does not exist on google.com returned `isUp: false`, status `404` and `HTTP 404`.
+- A `.example` domain (reserved for testing, never exists) returned `isUp: false`, no status code and `ENOTFOUND`.
+- `GET /monitors/2/checks` returned the checks newest first.
+- I counted checks per monitor with `GROUP BY`, deleted a monitor and counted again: its checks were gone, which shows `ON DELETE CASCADE` works.
+
+**Sources**
+
+- Node.js `fetch`: https://nodejs.org/api/globals.html#fetch
+- `AbortSignal.timeout()`: https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal/timeout_static
+- `Response.ok`: https://developer.mozilla.org/en-US/docs/Web/API/Response/ok
+- `performance.now()`: https://developer.mozilla.org/en-US/docs/Web/API/Performance/now
+- PostgreSQL foreign keys: https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK
+- PostgreSQL indexes: https://www.postgresql.org/docs/current/indexes-intro.html
+- Reserved `.example` domain (RFC 2606): https://www.rfc-editor.org/rfc/rfc2606
