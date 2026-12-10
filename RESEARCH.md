@@ -200,3 +200,37 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - PostgreSQL foreign keys: https://www.postgresql.org/docs/current/ddl-constraints.html#DDL-CONSTRAINTS-FK
 - PostgreSQL indexes: https://www.postgresql.org/docs/current/indexes-intro.html
 - Reserved `.example` domain (RFC 2606): https://www.rfc-editor.org/rfc/rfc2606
+
+## Day 7 — 10.12.2026 · Scheduled checks and graceful shutdown
+
+**What I needed to learn and why**
+
+- An uptime monitor has to check websites on its own, every few minutes, without anyone pressing a button.
+- When Docker stops the container, a check that is in progress should not be lost.
+
+**What I learned**
+
+- A cron expression has five fields: minute, hour, day of month, month, day of week. `* * * * *` means every minute, `0 8 * * 1-5` means 08:00 on weekdays. node-cron runs a function on such a schedule.
+- Instead of one timer per website, the scheduler wakes up every minute and asks the database which monitors are due. Monitors can be added or deleted at any time, and the time of the last check survives restarts because it is stored in the database.
+- SQL for "which monitors are due": `LEFT JOIN` adds each monitor's checks and keeps monitors without checks, `GROUP BY` with `MAX(checked_at)` gives the last check, and `HAVING` filters groups (`WHERE` filters rows, `HAVING` filters groups). `make_interval(mins => interval_minutes)` turns the interval column into a time span.
+- The schedule fires exactly on the minute, but a check is saved a little later. Without a margin, a 5-minute monitor would really be checked every 6 minutes, so I subtract 30 seconds of tolerance.
+- `Promise.allSettled` runs all due checks in parallel and waits for all of them, even if one fails. `Promise.all` would stop at the first error.
+- A simple `isRunning` flag prevents overlapping rounds if the previous checks are still waiting for slow websites.
+- If the database is down, the scheduler logs the error and tries again next minute instead of crashing, the same lesson as Day 3.
+- Graceful shutdown: `docker stop` first sends `SIGTERM` and kills the process after 10 seconds if it does not exit. On `SIGTERM` (and `SIGINT`, which is Ctrl+C) the API now stops the scheduler, stops accepting requests with `server.close`, closes the database pool with `pool.end()` and exits with code 0.
+
+**How I tested**
+
+- Added a monitor with a 1-minute interval and followed `docker compose logs -f api`: in the first minute all monitors were checked, then only the 1-minute monitor every minute, while the 5- and 10-minute monitors waited for their interval.
+- `GET /monitors/8/checks` showed checks about one minute apart.
+- `time docker compose stop api` took under a second instead of 10, and the logs showed `SIGTERM received, shutting down` and `Shutdown complete`.
+
+**Sources**
+
+- node-cron: https://github.com/node-cron/node-cron
+- Cron expression format: https://crontab.guru/
+- PostgreSQL `GROUP BY` and `HAVING`: https://www.postgresql.org/docs/current/queries-table-expressions.html#QUERIES-GROUP
+- PostgreSQL date/time functions (`make_interval`): https://www.postgresql.org/docs/current/functions-datetime.html
+- `Promise.allSettled()`: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettled
+- Node.js process signal events: https://nodejs.org/api/process.html#signal-events
+- `docker compose stop`: https://docs.docker.com/reference/cli/docker/compose/stop/

@@ -13,9 +13,10 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 - Node.js, TypeScript, Express
 - PostgreSQL with node-postgres (`pg`)
 - Zod for input validation
+- node-cron for scheduled checks
 - Built-in `fetch` with timeouts for website checks
-- Docker (multi-stage build, healthcheck) and Docker Compose
-- Planned: scheduled checks, GitHub Actions
+- Docker (multi-stage build, healthcheck, graceful shutdown) and Docker Compose
+- Planned: GitHub Actions
 
 ## Getting started
 
@@ -27,9 +28,11 @@ cd pingboard
 docker compose up --build -d
 ```
 
-This starts two containers: the API and a PostgreSQL database. The API waits until the database is healthy, creates the tables it needs on startup, and both containers restart automatically if they crash.
+This starts two containers: the API and a PostgreSQL database. The API waits until the database is healthy, creates the tables it needs on startup, starts the check scheduler, and both containers restart automatically if they crash.
 
 Open http://localhost:8080/health — it returns the API status and whether the database is reachable.
+
+Follow the scheduled checks with `docker compose logs -f api`.
 
 Stop everything with `docker compose down`. Database data is kept in the `db-data` volume.
 
@@ -44,6 +47,28 @@ docker compose up -d db
 npm install
 npm run dev
 ```
+
+## How checks work
+
+Every minute the scheduler asks the database which monitors are due: monitors that were never checked, or whose last check is older than their `intervalMinutes`. It checks all due websites in parallel and saves the results.
+
+```
+JobTrack site: up (200, 150 ms)
+Broken page: down (HTTP 404)
+```
+
+The time of the last check is stored in the database, so after a restart the scheduler continues where it stopped. If the previous round of checks is still running, the next minute is skipped instead of starting duplicate checks. If the database is unavailable, the error is logged and the scheduler tries again a minute later.
+
+A website is **up** when it answers with a `2xx` status code within 10 seconds (redirects are followed). Otherwise it is **down**, and `error` says why:
+
+| `error` | Meaning |
+|---|---|
+| `HTTP 404`, `HTTP 500`, … | The server answered with an error status code |
+| `No response within 10 seconds` | The request timed out |
+| `ENOTFOUND` | The domain does not exist |
+| `ECONNREFUSED` | The server refused the connection |
+
+When the container is stopped, the API handles `SIGTERM`: it stops the scheduler, finishes open requests, closes the database connections and exits within about a second.
 
 ## API
 
@@ -69,9 +94,9 @@ curl -X POST http://localhost:8080/monitors \
 |---|---|
 | `name` | required, 1–100 characters |
 | `url` | required, must start with `http://` or `https://`, must be unique |
-| `intervalMinutes` | optional, whole number from 1 to 60, default 5 |
+| `intervalMinutes` | optional, how often to check, whole number from 1 to 60, default 5 |
 
-### Check a website
+### Check a website now
 
 ```bash
 curl -X POST http://localhost:8080/monitors/1/check
@@ -88,15 +113,6 @@ curl -X POST http://localhost:8080/monitors/1/check
   "checkedAt": "2026-12-07T09:30:00.000Z"
 }
 ```
-
-A website is **up** when it answers with a `2xx` status code within 10 seconds (redirects are followed). Otherwise it is **down**, and `error` says why:
-
-| `error` | Meaning |
-|---|---|
-| `HTTP 404`, `HTTP 500`, … | The server answered with an error status code |
-| `No response within 10 seconds` | The request timed out |
-| `ENOTFOUND` | The domain does not exist |
-| `ECONNREFUSED` | The server refused the connection |
 
 ### Responses
 
@@ -145,7 +161,7 @@ All queries use parameters (`$1`, `$2`) instead of building SQL strings, which p
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Runs the API with automatic restart on file changes |
+| `npm run dev` | Runs the API and the scheduler with automatic restart on file changes |
 | `npm run build` | Compiles TypeScript to JavaScript in `dist/` |
 | `npm start` | Runs the compiled API |
 
@@ -157,7 +173,7 @@ All queries use parameters (`$1`, `$2`) instead of building SQL strings, which p
 - [x] `monitors` table
 - [x] Add, list, get and delete monitors with validation
 - [x] Check a website on demand and store the result
-- [ ] Scheduled checks
+- [x] Scheduled checks and graceful shutdown
 - [ ] Uptime and response time statistics
 - [ ] Tests and GitHub Actions
 - [ ] Status page

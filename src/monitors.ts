@@ -44,3 +44,18 @@ export const deleteMonitor = async (id: number): Promise<boolean> => {
   const result = await pool.query('DELETE FROM monitors WHERE id = $1', [id]);
   return (result.rowCount ?? 0) > 0;
 };
+
+export const listDueMonitors = async (): Promise<Monitor[]> => {
+  const result = await pool.query<Monitor>(
+    `SELECT m.id, m.name, m.url,
+            m.interval_minutes AS "intervalMinutes",
+            m.created_at AS "createdAt"
+     FROM monitors m
+     LEFT JOIN checks c ON c.monitor_id = m.id
+     GROUP BY m.id
+     HAVING MAX(c.checked_at) IS NULL
+        OR MAX(c.checked_at) <= NOW() - make_interval(mins => m.interval_minutes) + INTERVAL '30 seconds'
+     ORDER BY m.id`,
+  );
+  return result.rows;
+};
