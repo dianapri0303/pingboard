@@ -12,3 +12,7 @@ export const createMonitorSchema = z.object({
 });
 
 export type CreateMonitorInput = z.infer<typeof createMonitorSchema>;
+
+export const statsQuerySchema = z.object({
+  hours: z.coerce.number().int().min(1).max(720).default(24),
+});

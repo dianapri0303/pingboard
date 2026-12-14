@@ -2,7 +2,8 @@ import { Router } from 'express';
 import { checkUrl } from '../checker.js';
 import { listChecks, saveCheck } from '../checks.js';
 import { createMonitor, deleteMonitor, getMonitor, listMonitors } from '../monitors.js';
-import { createMonitorSchema } from '../validation.js';
+import { getMonitorStats } from '../stats.js';
+import { createMonitorSchema, statsQuerySchema } from '../validation.js';
 
 export const monitorsRouter = Router();
 
@@ -107,4 +108,26 @@ monitorsRouter.get('/:id/checks', async (req, res) => {
   }
 
   res.json(await listChecks(id));
+});
+
+monitorsRouter.get('/:id/stats', async (req, res) => {
+  const id = parseId(req.params.id);
+  if (id === null) {
+    res.status(400).json({ message: 'Invalid id' });
+    return;
+  }
+
+  const query = statsQuerySchema.safeParse(req.query);
+  if (!query.success) {
+    res.status(400).json({ message: 'hours must be a whole number from 1 to 720' });
+    return;
+  }
+
+  const monitor = await getMonitor(id);
+  if (!monitor) {
+    res.status(404).json({ message: 'Monitor not found' });
+    return;
+  }
+
+  res.json(await getMonitorStats(id, query.data.hours));
 });

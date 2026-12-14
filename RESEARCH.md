@@ -234,3 +234,35 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - `Promise.allSettled()`: https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Promise/allSettled
 - Node.js process signal events: https://nodejs.org/api/process.html#signal-events
 - `docker compose stop`: https://docs.docker.com/reference/cli/docker/compose/stop/
+
+## Day 8 — 14.12.2026 · Uptime and response time statistics
+
+**What I needed to learn and why**
+
+- The main numbers of any monitoring service: uptime percentage, average response time and a percentile, for a chosen period.
+- How to calculate them in the database instead of loading every check into Node.js.
+
+**What I learned**
+
+- `COUNT(*) FILTER (WHERE is_up)` counts only the rows that match a condition, so one query returns all checks and successful checks together.
+- Uptime = successful checks ÷ all checks × 100. I use `100.0` so the division is decimal (integer division would turn 3 ÷ 4 into 0), and `NULLIF(COUNT(*), 0)` so a period without checks returns `NULL` instead of a division-by-zero error.
+- An average hides slow responses: 99 responses of 100 ms and one of 10 seconds still average about 200 ms. The 95th percentile (`percentile_cont(0.95) WITHIN GROUP (ORDER BY response_time_ms)`) is the time that 95% of checks were faster than, which is what monitoring tools usually report.
+- Response times only include successful checks. A timeout is always about 10 seconds and would distort both the average and the percentile.
+- node-postgres returns `bigint` and `numeric` values (the results of `COUNT`, `ROUND` and `AVG`) as strings, so they do not lose precision in JavaScript. Casting in SQL (`::int`, `::float`) returns plain numbers.
+- Query parameters (`?hours=24`) always arrive as strings. `z.coerce.number()` converts them before validating the range.
+- The existing index on `(monitor_id, checked_at DESC)` also speeds up statistics, because they read one monitor's checks for a time period.
+
+**How I tested**
+
+- Checked the statistics for my JobTrack site for 7 days (`hours=168`) and compared `totalChecks` and the average with the raw rows from `psql`.
+- A monitor that is always down returned `uptimePercent: 0`, `currentStatus: down` and `null` response times.
+- Without `?hours` the period was 24 hours. `hours=0` and `hours=abc` returned `400`, and an unknown monitor returned `404`.
+
+**Sources**
+
+- PostgreSQL aggregate functions and `FILTER`: https://www.postgresql.org/docs/current/sql-expressions.html#SYNTAX-AGGREGATES
+- PostgreSQL `percentile_cont` (ordered-set aggregates): https://www.postgresql.org/docs/current/functions-aggregate.html#FUNCTIONS-ORDEREDSET-TABLE
+- PostgreSQL `NULLIF`: https://www.postgresql.org/docs/current/functions-conditional.html#FUNCTIONS-NULLIF
+- node-postgres data types: https://node-postgres.com/features/types
+- Zod coercion: https://zod.dev/api#coercion
+- Google SRE book, monitoring and percentiles: https://sre.google/sre-book/monitoring-distributed-systems/

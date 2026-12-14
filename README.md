@@ -11,7 +11,7 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 ## Tech stack
 
 - Node.js, TypeScript, Express
-- PostgreSQL with node-postgres (`pg`)
+- PostgreSQL with node-postgres (`pg`), statistics calculated in SQL
 - Zod for input validation
 - node-cron for scheduled checks
 - Built-in `fetch` with timeouts for website checks
@@ -81,6 +81,7 @@ When the container is stopped, the API handles `SIGTERM`: it stops the scheduler
 | DELETE | `/monitors/:id` | Stop monitoring a website and delete its check history |
 | POST | `/monitors/:id/check` | Check the website now and save the result |
 | GET | `/monitors/:id/checks` | The last 20 check results, newest first |
+| GET | `/monitors/:id/stats?hours=24` | Uptime and response time statistics for a period |
 
 ### Add a monitor
 
@@ -114,6 +115,36 @@ curl -X POST http://localhost:8080/monitors/1/check
 }
 ```
 
+### Statistics
+
+```bash
+curl "http://localhost:8080/monitors/1/stats?hours=24"
+```
+
+```json
+{
+  "monitorId": 1,
+  "periodHours": 24,
+  "currentStatus": "up",
+  "lastCheckedAt": "2026-12-14T09:30:00.000Z",
+  "totalChecks": 288,
+  "upChecks": 286,
+  "uptimePercent": 99.31,
+  "avgResponseTimeMs": 164,
+  "p95ResponseTimeMs": 310
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `hours` | query parameter, whole number from 1 to 720 (30 days), default 24 |
+| `currentStatus` | result of the latest check: `up`, `down` or `unknown` if there are no checks yet |
+| `uptimePercent` | successful checks ÷ all checks in the period × 100, `null` without checks |
+| `avgResponseTimeMs` | average response time of successful checks |
+| `p95ResponseTimeMs` | 95% of successful checks were faster than this |
+
+Response times only include successful checks, because a timeout always takes about 10 seconds and would distort the numbers. The 95th percentile shows slow responses that an average hides.
+
 ### Responses
 
 | Code | When |
@@ -121,7 +152,7 @@ curl -X POST http://localhost:8080/monitors/1/check
 | `200` | Success |
 | `201` | Monitor or check created |
 | `204` | Monitor deleted |
-| `400` | Invalid JSON, invalid id or validation errors (listed per field) |
+| `400` | Invalid JSON, invalid id, invalid `hours` or validation errors (listed per field) |
 | `404` | Monitor or route not found |
 | `409` | The URL is already monitored |
 | `500` | Unexpected server error |
@@ -153,7 +184,7 @@ The API creates its tables on startup if they do not exist.
 | `error` | text | the reason when the website is down |
 | `checked_at` | timestamp with time zone | set automatically |
 
-An index on `(monitor_id, checked_at DESC)` keeps "latest checks of one monitor" fast as the table grows.
+An index on `(monitor_id, checked_at DESC)` keeps "latest checks of one monitor" and statistics for a period fast as the table grows.
 
 All queries use parameters (`$1`, `$2`) instead of building SQL strings, which protects against SQL injection.
 
@@ -174,7 +205,7 @@ All queries use parameters (`$1`, `$2`) instead of building SQL strings, which p
 - [x] Add, list, get and delete monitors with validation
 - [x] Check a website on demand and store the result
 - [x] Scheduled checks and graceful shutdown
-- [ ] Uptime and response time statistics
+- [x] Uptime and response time statistics
 - [ ] Tests and GitHub Actions
 - [ ] Status page
 
