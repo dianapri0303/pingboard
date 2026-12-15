@@ -15,6 +15,7 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 - Zod for input validation
 - node-cron for scheduled checks
 - Built-in `fetch` with timeouts for website checks
+- Node.js test runner (`node:test`) and supertest
 - Docker (multi-stage build, healthcheck, graceful shutdown) and Docker Compose
 - Planned: GitHub Actions
 
@@ -67,6 +68,7 @@ A website is **up** when it answers with a `2xx` status code within 10 seconds (
 | `No response within 10 seconds` | The request timed out |
 | `ENOTFOUND` | The domain does not exist |
 | `ECONNREFUSED` | The server refused the connection |
+| `bad port` | The port is blocked by `fetch` for security reasons (for example `6000`) |
 
 When the container is stopped, the API handles `SIGTERM`: it stops the scheduler, finishes open requests, closes the database connections and exits within about a second.
 
@@ -188,12 +190,26 @@ An index on `(monitor_id, checked_at DESC)` keeps "latest checks of one monitor"
 
 All queries use parameters (`$1`, `$2`) instead of building SQL strings, which protects against SQL injection.
 
+## Tests
+
+```bash
+npm test
+```
+
+23 tests run with the built-in Node.js test runner in about two seconds. They need no internet connection and no database:
+
+- `tests/validation.test.ts` — input rules for monitors and the statistics period
+- `tests/checker.test.ts` — website checks against a local test server: up, error status, timeout, closed port and blocked port
+- `tests/app.test.ts` — API responses for invalid input, broken JSON and unknown routes, using supertest without opening a port
+
 ## Scripts
 
 | Command | What it does |
 |---|---|
 | `npm run dev` | Runs the API and the scheduler with automatic restart on file changes |
-| `npm run build` | Compiles TypeScript to JavaScript in `dist/` |
+| `npm test` | Runs all tests |
+| `npm run typecheck` | Checks TypeScript types in `src` and `tests` without building |
+| `npm run build` | Compiles `src` to JavaScript in `dist/` (uses `tsconfig.build.json`) |
 | `npm start` | Runs the compiled API |
 
 ## Roadmap
@@ -206,7 +222,8 @@ All queries use parameters (`$1`, `$2`) instead of building SQL strings, which p
 - [x] Check a website on demand and store the result
 - [x] Scheduled checks and graceful shutdown
 - [x] Uptime and response time statistics
-- [ ] Tests and GitHub Actions
+- [x] Unit and API tests
+- [ ] GitHub Actions: tests and Docker build on every push
 - [ ] Status page
 
 ## Author

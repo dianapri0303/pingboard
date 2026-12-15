@@ -266,3 +266,41 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - node-postgres data types: https://node-postgres.com/features/types
 - Zod coercion: https://zod.dev/api#coercion
 - Google SRE book, monitoring and percentiles: https://sre.google/sre-book/monitoring-distributed-systems/
+
+## Day 9 — 15.12.2026 · Automated tests
+
+**What I needed to learn and why**
+
+- Until now I tested everything by hand with `curl`. Automated tests repeat the same checks in seconds after every change, and they are the first step towards CI.
+
+**What did not work**
+
+- My new test for a blocked port expected the error `bad port`, but `checkUrl` returned the generic `fetch failed`.
+- Cause: on Day 6 I took the reason from `error.cause.code`. For a blocked port, the cause has a message (`bad port`) but no code, so the code fell back to the generic message of the outer error.
+- Fix: if the cause has no code, `describeError` now returns the cause's message. All 23 tests pass.
+- Lesson: the test found a real gap in code I had already tested by hand. Someone adding a website on port 6000 would only have seen `fetch failed`, with no idea why.
+
+**What I learned**
+
+- The built-in Node.js test runner (`node:test`) has `describe`, `it`, `before` and `after`, and `node:assert/strict` checks results with `assert.equal`, `assert.deepEqual` and `assert.ok`. `node --import tsx --test` runs the tests in TypeScript directly.
+- Tests should not depend on the internet. I start a small local HTTP server inside the tests that answers `200`, `500` or too late, so the checks behave the same every time.
+- `listen(0)` asks the operating system for any free port, so the test server never conflicts with the API on 8080. Opening and closing a port gives a port where nothing is listening, which must return `ECONNREFUSED`.
+- `fetch` blocks some ports for security reasons (for example 6000) and refuses to connect to them.
+- I made the timeout a parameter with a default value (`timeoutMs = 10000`), so the scheduler still waits 10 seconds while the test only waits 0.2 seconds.
+- supertest sends requests straight to the Express `app` without opening a port. This works because on Day 1 I separated `app.ts` from `index.ts`.
+- The API tests need no database, because invalid input is rejected before any query runs.
+- Two TypeScript configs: `tsconfig.json` checks types in `src` and `tests` without creating files (`noEmit`, used by `npm run typecheck`), and `tsconfig.build.json` extends it and compiles only `src` into `dist`, so tests never end up in the Docker image.
+
+**How I tested**
+
+- `npm test` first showed 22 passed and 1 failed, with `actual: 'fetch failed'` and `expected: 'bad port'`. After the fix it showed 23 passed.
+- `npm run typecheck` and `npm run build` finished without errors.
+- `docker compose up --build -d` built the image with the new `tsconfig.build.json`, and `/health` returned `ok`.
+
+**Sources**
+
+- Node.js test runner: https://nodejs.org/api/test.html
+- Node.js `assert`: https://nodejs.org/api/assert.html
+- supertest: https://github.com/ladjs/supertest
+- TypeScript `extends` in tsconfig: https://www.typescriptlang.org/tsconfig/#extends
+- Fetch standard, port blocking: https://fetch.spec.whatwg.org/#port-blocking
