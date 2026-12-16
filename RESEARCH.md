@@ -304,3 +304,37 @@ What I had to learn while building PingBoard, what did not work and what I learn
 - supertest: https://github.com/ladjs/supertest
 - TypeScript `extends` in tsconfig: https://www.typescriptlang.org/tsconfig/#extends
 - Fetch standard, port blocking: https://fetch.spec.whatwg.org/#port-blocking
+
+## Day 10 — 16.12.2026 · Continuous integration with GitHub Actions
+
+**What I needed to learn and why**
+
+- Running tests on my laptop depends on me remembering to do it. Continuous integration (CI) runs every check automatically on a clean machine after every push, so a broken change is visible straight away.
+
+**What I learned**
+
+- A GitHub Actions workflow is a YAML file in `.github/workflows/`. `on` says when it runs (here: pushes and pull requests to `main`), `jobs` are groups of steps, and every job gets a fresh Ubuntu virtual machine that is thrown away afterwards, so nothing from a previous run can hide a problem.
+- YAML uses indentation to show structure, and tabs are not allowed.
+- `uses` runs a ready-made action (`actions/checkout` downloads the code, `actions/setup-node` installs Node.js 24, the same version as in the Dockerfile), and `run` runs a shell command, the same commands I use locally.
+- `npm ci` installs exactly the versions from `package-lock.json`, which makes builds reproducible. `cache: npm` reuses downloaded packages between runs.
+- If any step fails, the job stops and is marked as failed.
+- `needs: test` makes the Docker job wait for the test job and skip it if tests fail.
+- The Docker job tests the whole application, not just the code: `docker compose up --wait` builds the image, starts the API and PostgreSQL and waits until both healthchecks pass. Then `curl --fail` calls `/health`, which fails the step if the status is not `200`.
+- `if: failure()` prints the container logs only when something went wrong, and `if: always()` stops the containers in every case.
+- `permissions: contents: read` gives the workflow only read access to the repository (least privilege).
+- A status badge in the README shows the latest result of the workflow.
+
+**How I tested**
+
+- After pushing, the Actions tab showed both jobs. The test job ran the typecheck, all 23 tests and the build; the Docker job started both containers, waited until they were healthy and got a `200` from `/health`.
+- The badge at the top of the README shows the result of the latest run.
+
+**Sources**
+
+- GitHub Actions workflow syntax: https://docs.github.com/en/actions/writing-workflows/workflow-syntax-for-github-actions
+- Building and testing Node.js: https://docs.github.com/en/actions/use-cases-and-examples/building-and-testing/building-and-testing-nodejs
+- actions/checkout: https://github.com/actions/checkout
+- actions/setup-node: https://github.com/actions/setup-node
+- `docker compose up` (`--wait`): https://docs.docker.com/reference/cli/docker/compose/up/
+- Workflow status badges: https://docs.github.com/en/actions/monitoring-and-troubleshooting-workflows/monitoring-workflows/adding-a-workflow-status-badge
+- Workflow permissions: https://docs.github.com/en/actions/writing-workflows/choosing-what-your-workflow-does/controlling-permissions-for-github_token

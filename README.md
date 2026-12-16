@@ -1,5 +1,7 @@
 # PingBoard
 
+[![CI](https://github.com/dianapri0303/pingboard/actions/workflows/ci.yml/badge.svg)](https://github.com/dianapri0303/pingboard/actions/workflows/ci.yml)
+
 PingBoard is an uptime monitor. It checks websites on a schedule, records whether they are up and how fast they respond, and shows uptime statistics.
 
 > Status: in active development
@@ -17,7 +19,7 @@ I deploy my own projects on free hosting, and I want to know when they go down a
 - Built-in `fetch` with timeouts for website checks
 - Node.js test runner (`node:test`) and supertest
 - Docker (multi-stage build, healthcheck, graceful shutdown) and Docker Compose
-- Planned: GitHub Actions
+- GitHub Actions for continuous integration
 
 ## Getting started
 
@@ -202,6 +204,15 @@ npm test
 - `tests/checker.test.ts` — website checks against a local test server: up, error status, timeout, closed port and blocked port
 - `tests/app.test.ts` — API responses for invalid input, broken JSON and unknown routes, using supertest without opening a port
 
+## Continuous integration
+
+Every push and pull request to `main` runs the [CI workflow](.github/workflows/ci.yml) on GitHub Actions:
+
+1. **Typecheck, tests and build** — installs dependencies with `npm ci` on Node.js 24, checks types, runs all tests and compiles the code.
+2. **Docker build and health check** — runs only if the first job passed. It builds the image, starts the API and PostgreSQL with `docker compose up --wait` (which waits until both containers are healthy), and calls `/health`. If something fails, the container logs are printed.
+
+The workflow only has read access to the repository. Results are on the [Actions page](https://github.com/dianapri0303/pingboard/actions), and the badge at the top of this file shows the latest result.
+
 ## Scripts
 
 | Command | What it does |
@@ -223,7 +234,7 @@ npm test
 - [x] Scheduled checks and graceful shutdown
 - [x] Uptime and response time statistics
 - [x] Unit and API tests
-- [ ] GitHub Actions: tests and Docker build on every push
+- [x] GitHub Actions: tests and Docker build on every push
 - [ ] Status page
 
 ## Author
